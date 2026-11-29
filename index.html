@@ -269,11 +269,14 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
           <p class="hint">予算は毎月共通です。0 または空欄は「予算なし」として扱います。</p>
           <p class="subh">支出カテゴリ／月予算</p>
           <div class="btable" id="expenseRows"></div>
+          <p class="subh">固定費／毎月の金額<small style="font-weight:400;color:var(--ink-3)">（毎月1日に「固定費」として自動で記録）</small></p>
+          <div class="btable" id="fixedRows"></div>
           <p class="subh">収入カテゴリ</p>
           <div class="btable" id="incomeRows"></div>
           <div class="actions">
-            <button class="btn ghost" type="button" id="addExpense">＋ 支出カテゴリ</button>
-            <button class="btn ghost" type="button" id="addIncome">＋ 収入カテゴリ</button>
+            <button class="btn ghost" type="button" id="addExpense">＋ 支出</button>
+            <button class="btn ghost" type="button" id="addIncome">＋ 収入</button>
+            <button class="btn ghost" type="button" id="addFixed">＋ 固定費</button>
           </div>
           <div class="actions"><button class="btn primary" type="button" id="saveSettings">設定を保存</button></div>
         </details>
@@ -302,10 +305,19 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
       { name: "食事・カフェ", budget: 0 }, { name: "外食・飲み会", budget: 0 }, { name: "趣味", budget: 0 },
       { name: "書籍・学習", budget: 0 }, { name: "サブスク", budget: 0 }, { name: "交通", budget: 0 },
       { name: "衣服・美容", budget: 0 }, { name: "交際・プレゼント", budget: 0 }, { name: "家計への入金", budget: 0 },
-      { name: "その他", budget: 0 }
+      { name: "仕事", budget: 0 }, { name: "固定費", budget: 97075 }, { name: "その他", budget: 0 }
     ],
-    income: [{ name: "小遣い" }, { name: "給与・報酬" }, { name: "副収入" }, { name: "その他" }]
+    income: [{ name: "小遣い" }, { name: "給与・報酬" }, { name: "副収入" }, { name: "その他" }],
+    fixed: [],         // 固定費：毎月1日に自動で記録する項目
+    fixedDone: [],     // 自動記録済みの「年月|項目名」（削除したものが再登場しないように）
+    migrated: 0
   };
+  const FIXED_CAT = "固定費";
+  const MIGRATION = 2; // v2：「仕事」「固定費」カテゴリと固定費5件を追加
+  const FIXED_V2 = [
+    { name: "携帯電話", amount: 20000 }, { name: "生命保険", amount: 14135 }, { name: "駐車場", amount: 28765 },
+    { name: "車保険", amount: 12290 }, { name: "母家賃", amount: 21885 }
+  ];
 
   const $ = (id) => document.getElementById(id);
   const yen = (n) => (n < 0 ? "−¥" : "¥") + Math.abs(Math.round(n)).toLocaleString("ja-JP");
@@ -470,7 +482,7 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
       return `<ul class="day"><li class="dayhead"><span>${m}月${dd}日（${wd[new Date(y, m - 1, dd).getDay()]}）</span><span class="num">${dayTotal ? "支出 " + yen(dayTotal) : ""}</span></li>` +
         groups[d].map((e) => `<li class="row${e.id === state.editingId ? " editing" : ""}">
           <div class="main"><div class="t">${esc(e.category)}${e.memo ? "　<span style='color:var(--ink-2);font-weight:400'>" + esc(e.memo) + "</span>" : ""}</div>
-          <div class="s">${e.type === "income" ? "収入" : esc(e.method || "")}</div></div>
+          <div class="s">${e.type === "income" ? "収入" : esc(e.method || "")}${e.fixed ? "・固定費（自動）" : ""}</div></div>
           <span class="amt num${e.type === "income" ? " in" : ""}">${e.type === "income" ? "+" : ""}${yen(Number(e.amount) || 0)}</span>
           <span class="ops"><button type="button" data-edit="${e.id}">編集</button><button type="button" data-del="${e.id}" class="${confirmId === e.id ? "danger" : ""}">${confirmId === e.id ? "削除する" : "削除"}</button></span>
         </li>`).join("") + `</ul>`;
@@ -483,6 +495,10 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
       <input value="${esc(c.name)}" data-kind="expense" data-i="${i}" data-f="name" aria-label="支出カテゴリ名">
       <input class="b num" inputmode="numeric" value="${c.budget ? c.budget : ""}" placeholder="予算なし" data-kind="expense" data-i="${i}" data-f="budget" aria-label="${esc(c.name)}の月予算">
       <button type="button" data-rm="expense" data-i="${i}" aria-label="${esc(c.name)}を削除">×</button></div>`).join("");
+    $("fixedRows").innerHTML = (state.settings.fixed || []).map((c, i) => `<div class="brow">
+      <input value="${esc(c.name)}" data-kind="fixed" data-i="${i}" data-f="name" aria-label="固定費の項目名">
+      <input class="b num" inputmode="numeric" value="${c.amount ? c.amount : ""}" placeholder="金額" data-kind="fixed" data-i="${i}" data-f="amount" aria-label="${esc(c.name)}の金額">
+      <button type="button" data-rm="fixed" data-i="${i}" aria-label="${esc(c.name)}を削除">×</button></div>`).join("") || `<p class="hint">固定費はまだありません。</p>`;
     $("incomeRows").innerHTML = state.settings.income.map((c, i) => `<div class="brow">
       <input value="${esc(c.name)}" data-kind="income" data-i="${i}" data-f="name" aria-label="収入カテゴリ名" style="grid-column:1/3">
       <button type="button" data-rm="income" data-i="${i}" aria-label="${esc(c.name)}を削除">×</button></div>`).join("");
@@ -492,9 +508,10 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     document.querySelectorAll("#settings input[data-kind]").forEach((inp) => {
       const row = s[inp.dataset.kind][Number(inp.dataset.i)]; if (!row) return;
       if (inp.dataset.f === "name") row.name = inp.value.trim();
-      else row.budget = Math.max(0, parseInt(inp.value.replace(/[^\d]/g, ""), 10) || 0);
+      else row[inp.dataset.f] = Math.max(0, parseInt(inp.value.replace(/[^\d]/g, ""), 10) || 0);
     });
     s.expense = s.expense.filter((c) => c.name); s.income = s.income.filter((c) => c.name);
+    s.fixed = (s.fixed || []).filter((c) => c.name);
     return s;
   }
 
@@ -592,9 +609,12 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     if (rm) { const s = readSettingsForm(); state.settings = s; s[rm.dataset.rm].splice(Number(rm.dataset.i), 1); renderSettings(); return; }
     if (ev.target.id === "addExpense") { state.settings = readSettingsForm(); state.settings.expense.push({ name: "新しいカテゴリ", budget: 0 }); renderSettings(); }
     if (ev.target.id === "addIncome") { state.settings = readSettingsForm(); state.settings.income.push({ name: "新しいカテゴリ" }); renderSettings(); }
+    if (ev.target.id === "addFixed") { state.settings = readSettingsForm(); state.settings.fixed.push({ name: "新しい固定費", amount: 0 }); renderSettings(); }
   });
   $("saveSettings").addEventListener("click", async () => {
     state.settings = readSettingsForm();
+    state.settings.fixed = state.settings.fixed.filter((c) => c.amount > 0);
+    applyFixed();
     try { await saveSettings(); toast("設定を保存しました"); } catch { toast("設定を保存できませんでした"); }
     renderAll(); renderSettings();
   });
@@ -632,7 +652,13 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
   function applyData(d) {
     if (!d || typeof d !== "object") throw new Error("bad");
     if (d.settings && Array.isArray(d.settings.expense) && Array.isArray(d.settings.income)) {
-      state.settings = { expense: d.settings.expense.map((x) => ({ name: String(x.name), budget: Number(x.budget) || 0 })), income: d.settings.income.map((x) => ({ name: String(x.name) })) };
+      state.settings = {
+        expense: d.settings.expense.map((x) => ({ name: String(x.name), budget: Number(x.budget) || 0 })),
+        income: d.settings.income.map((x) => ({ name: String(x.name) })),
+        fixed: Array.isArray(d.settings.fixed) ? d.settings.fixed.map((x) => ({ name: String(x.name), amount: Number(x.amount) || 0 })) : [],
+        fixedDone: Array.isArray(d.settings.fixedDone) ? d.settings.fixedDone.map(String) : [],
+        migrated: Number(d.settings.migrated) || 0
+      };
     }
     state.localStore = {};
     if (d.months && typeof d.months === "object") Object.keys(d.months).forEach((k) => { if (/^\d{4}-\d{2}$/.test(k) && Array.isArray(d.months[k])) state.localStore[k] = d.months[k].map((e) => ({ ...e })); });
@@ -683,14 +709,50 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     try {
       const d = JSON.parse(await f.text());
       if (d.app !== "hitori-kakei") throw new Error("not ours");
-      applyData(d); persist(); resetForm(); watchMonth(); renderBackupState(); toast("復元しました");
+      applyData(d); migrate(); applyFixed(); persist(); resetForm(); watchMonth(); renderBackupState(); toast("復元しました");
     } catch (e) { toast("このファイルは復元できません"); }
   });
+
+  /* ---------- 更新時の移行・固定費 ---------- */
+  // 既存の設定に新カテゴリ・固定費を1回だけ足す（後で消しても復活しない）
+  function migrate() {
+    const s = state.settings;
+    s.fixed = s.fixed || []; s.fixedDone = s.fixedDone || [];
+    if ((s.migrated || 0) >= MIGRATION) return;
+    const add = (name, budget) => {
+      if (s.expense.some((c) => c.name === name)) return;
+      const i = s.expense.findIndex((c) => c.name === "その他");
+      s.expense.splice(i < 0 ? s.expense.length : i, 0, { name, budget });
+    };
+    add("仕事", 0);
+    add(FIXED_CAT, FIXED_V2.reduce((a, f) => a + f.amount, 0));
+    FIXED_V2.forEach((f) => { if (!s.fixed.some((x) => x.name === f.name)) s.fixed.push({ ...f }); });
+    s.migrated = MIGRATION;
+    persist();
+  }
+  // 今月分の固定費を、まだなら1日付で記録する
+  function applyFixed() {
+    const s = state.settings, ym = ymOf(today());
+    const todo = (s.fixed || []).filter((f) => f.amount > 0 && !s.fixedDone.includes(`${ym}|${f.name}`));
+    if (!todo.length) return;
+    const list = state.localStore[ym] || [];
+    todo.forEach((f) => {
+      list.push({ id: uid(), createdAt: new Date().toISOString(), type: "expense", amount: f.amount, category: FIXED_CAT, date: `${ym}-01`, memo: f.name, method: "口座振替", fixed: true });
+      s.fixedDone.push(`${ym}|${f.name}`);
+    });
+    s.fixedDone = s.fixedDone.filter((k) => k.slice(0, 7) >= shiftYm(ym, -24)); // 古い記録は整理
+    state.localStore[ym] = list;
+    if (state.ym === ym) state.entries = list;
+    persist();
+  }
 
   /* ---------- 起動 ---------- */
   state.mode = "local";
   loadLocal();
+  migrate(); applyFixed();
   resetForm(); watchMonth(); renderBackupState();
+  // 開いたまま月が変わっても、画面に戻ったときに固定費を記録
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { applyFixed(); renderAll(); } });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
