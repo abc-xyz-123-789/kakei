@@ -153,7 +153,12 @@ label.f input,label.f select{width:100%;min-width:0;border:1px solid var(--line)
 .row .ops button:hover{background:var(--surface-2);color:var(--ink)}
 .row .ops button.danger{background:var(--over-soft);color:var(--over);font-weight:700}
 .row.editing{background:var(--blue-soft)}
-.listtools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.listtools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.row .s .d{color:var(--ink-2)}
+#listTitle{flex-wrap:wrap;align-items:center}
+#listTitle>span:first-child{white-space:nowrap}
+.listtools{flex-wrap:nowrap}
+.listtools select{max-width:46vw}
 .listtools select{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:5px 8px;font-size:.8rem}
 
 /* 設定 */
@@ -256,6 +261,10 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
       <section class="card" aria-labelledby="listTitle">
         <h2 id="listTitle"><span>明細</span>
           <span class="listtools">
+            <select id="sort" aria-label="並び順">
+              <option value="dateDesc">日付が新しい順</option><option value="dateAsc">日付が古い順</option>
+              <option value="amtDesc">金額が高い順</option><option value="amtAsc">金額が低い順</option>
+            </select>
             <select id="filter" aria-label="カテゴリで絞り込み"><option value="">すべて</option></select>
             <button class="btn ghost" type="button" id="csv" style="padding:5px 10px;font-size:.75rem">CSV</button>
           </span>
@@ -338,6 +347,7 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     category: DEFAULT_SETTINGS.expense[0].name,
     editingId: null,
     filter: "",
+    sort: "dateDesc",
     db: null,
     mode: "loading",   // loading | db | local
     localStore: {}     // 月ごとの明細（この端末に保存）
@@ -470,9 +480,24 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
   }
 
   function renderList() {
+    const key = (e) => e.date + (e.createdAt || "");
+    const amt = (e) => Number(e.amount) || 0;
+    const sorters = {
+      dateDesc: (a, b) => key(b).localeCompare(key(a)),
+      dateAsc: (a, b) => key(a).localeCompare(key(b)),
+      amtDesc: (a, b) => amt(b) - amt(a) || key(b).localeCompare(key(a)),
+      amtAsc: (a, b) => amt(a) - amt(b) || key(b).localeCompare(key(a))
+    };
+    const byAmount = state.sort === "amtDesc" || state.sort === "amtAsc";
     const list = state.entries.filter((e) => !state.filter || e.category === state.filter)
-      .sort((a, b) => (b.date + (b.createdAt || "")).localeCompare(a.date + (a.createdAt || "")));
+      .sort(sorters[state.sort] || sorters.dateDesc);
     if (!list.length) { $("list").innerHTML = `<p class="empty">${state.mode === "loading" ? "読み込み中…" : "明細はまだありません。左のフォームから記録できます。"}</p>`; return; }
+    if (byAmount) { // 金額順：日付でまとめず1本のリストに
+      const total = sumExpense(list);
+      $("list").innerHTML = `<ul class="day"><li class="dayhead"><span>${list.length}件</span><span class="num">${total ? "支出 " + yen(total) : ""}</span></li>` +
+        list.map((e) => rowHtml(e, true)).join("") + `</ul>`;
+      return;
+    }
     const groups = {};
     list.forEach((e) => { (groups[e.date] = groups[e.date] || []).push(e); });
     const wd = ["日", "月", "火", "水", "木", "金", "土"];
@@ -480,13 +505,19 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
       const [y, m, dd] = d.split("-").map(Number);
       const dayTotal = sumExpense(groups[d]);
       return `<ul class="day"><li class="dayhead"><span>${m}月${dd}日（${wd[new Date(y, m - 1, dd).getDay()]}）</span><span class="num">${dayTotal ? "支出 " + yen(dayTotal) : ""}</span></li>` +
-        groups[d].map((e) => `<li class="row${e.id === state.editingId ? " editing" : ""}">
+        groups[d].map((e) => rowHtml(e, false)).join("") + `</ul>`;
+    }).join("");
+  }
+
+  const WD = ["日", "月", "火", "水", "木", "金", "土"];
+  function mdw(d) { const [y, m, dd] = d.split("-").map(Number); return `${m}/${dd}（${WD[new Date(y, m - 1, dd).getDay()]}）`; }
+  function rowHtml(e, showDate) {
+    return `<li class="row${e.id === state.editingId ? " editing" : ""}">
           <div class="main"><div class="t">${esc(e.category)}${e.memo ? "　<span style='color:var(--ink-2);font-weight:400'>" + esc(e.memo) + "</span>" : ""}</div>
-          <div class="s">${e.type === "income" ? "収入" : esc(e.method || "")}${e.fixed ? "・固定費（自動）" : ""}</div></div>
+          <div class="s">${showDate ? `<span class="d">${mdw(e.date)}</span>・` : ""}${e.type === "income" ? "収入" : esc(e.method || "")}${e.fixed ? "・自動" : ""}</div></div>
           <span class="amt num${e.type === "income" ? " in" : ""}">${e.type === "income" ? "+" : ""}${yen(Number(e.amount) || 0)}</span>
           <span class="ops"><button type="button" data-edit="${e.id}">編集</button><button type="button" data-del="${e.id}" class="${confirmId === e.id ? "danger" : ""}">${confirmId === e.id ? "削除する" : "削除"}</button></span>
-        </li>`).join("") + `</ul>`;
-    }).join("");
+        </li>`;
   }
 
   /* ---------- 設定 ---------- */
@@ -599,6 +630,10 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     saveMonth(state.ym, state.entries); renderAll(); toast("削除しました");
   });
   $("filter").addEventListener("change", (ev) => { state.filter = ev.target.value; renderList(); });
+  // 並び順はこの端末に記憶
+  try { const v = localStorage.getItem("hitori-kakei-sort"); if (v) state.sort = v; } catch (e) {}
+  $("sort").value = state.sort; if ($("sort").value !== state.sort) { state.sort = "dateDesc"; $("sort").value = state.sort; }
+  $("sort").addEventListener("change", (ev) => { state.sort = ev.target.value; try { localStorage.setItem("hitori-kakei-sort", state.sort); } catch (e) {} renderList(); });
 
   $("prev").addEventListener("click", () => { state.ym = shiftYm(state.ym, -1); state.filter = ""; resetForm(); watchMonth(); });
   $("next").addEventListener("click", () => { state.ym = shiftYm(state.ym, 1); state.filter = ""; resetForm(); watchMonth(); });
