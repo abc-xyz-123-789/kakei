@@ -170,6 +170,8 @@ details.settings[open] summary::after{content:"－"}
 .brow{display:grid;grid-template-columns:minmax(0,1fr) 130px 32px;gap:8px;align-items:center}
 .brow input{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 9px;font-size:.88rem;width:100%;min-width:0}
 .brow input.b{text-align:right}
+.brow.fx{grid-template-columns:minmax(0,1fr) 110px 32px;row-gap:4px;padding-bottom:8px;border-bottom:1px dashed var(--line)}
+.brow.fx select{grid-column:1/3;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:5px 8px;font-size:16px;width:100%;min-width:0;color:var(--ink-2)}
 .brow button{border:0;background:transparent;color:var(--ink-3);cursor:pointer;font-size:1rem;border-radius:6px;height:32px}
 .brow button:hover{background:var(--over-soft);color:var(--over)}
 .subh{font-size:.75rem;color:var(--ink-3);font-weight:700;letter-spacing:.08em;margin:16px 0 4px}
@@ -278,7 +280,7 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
           <p class="hint">予算は毎月共通です。0 または空欄は「予算なし」として扱います。</p>
           <p class="subh">支出カテゴリ／月予算</p>
           <div class="btable" id="expenseRows"></div>
-          <p class="subh">固定費／毎月の金額<small style="font-weight:400;color:var(--ink-3)">（毎月1日に「固定費」として自動で記録）</small></p>
+          <p class="subh">固定費／毎月の金額<small style="font-weight:400;color:var(--ink-3)">（毎月1日に、選んだカテゴリで自動記録）</small></p>
           <div class="btable" id="fixedRows"></div>
           <p class="subh">収入カテゴリ</p>
           <div class="btable" id="incomeRows"></div>
@@ -322,10 +324,17 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     migrated: 0
   };
   const FIXED_CAT = "固定費";
-  const MIGRATION = 2; // v2：「仕事」「固定費」カテゴリと固定費5件を追加
+  const MIGRATION = 3; // v2：「仕事」「固定費」カテゴリと固定費5件／v3：仕事・趣味のサブスクを固定費に追加
   const FIXED_V2 = [
     { name: "携帯電話", amount: 20000 }, { name: "生命保険", amount: 14135 }, { name: "駐車場", amount: 28765 },
     { name: "車保険", amount: 12290 }, { name: "母家賃", amount: 21885 }
+  ];
+  const FIXED_V3 = [
+    { name: "Google Workspace", amount: 1045, category: "仕事" }, { name: "note", amount: 2280, category: "仕事" },
+    { name: "notta", amount: 2508, category: "仕事" }, { name: "Notion", amount: 3800, category: "仕事" },
+    { name: "ChatGPT", amount: 3300, category: "仕事" }, { name: "Anthropic", amount: 18171, category: "仕事" },
+    { name: "Splice", amount: 3624, category: "趣味" }, { name: "seat earo", amount: 2158, category: "趣味" },
+    { name: "Netflix", amount: 1580, category: "趣味" }
   ];
 
   const $ = (id) => document.getElementById(id);
@@ -526,19 +535,22 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
       <input value="${esc(c.name)}" data-kind="expense" data-i="${i}" data-f="name" aria-label="支出カテゴリ名">
       <input class="b num" inputmode="numeric" value="${c.budget ? c.budget : ""}" placeholder="予算なし" data-kind="expense" data-i="${i}" data-f="budget" aria-label="${esc(c.name)}の月予算">
       <button type="button" data-rm="expense" data-i="${i}" aria-label="${esc(c.name)}を削除">×</button></div>`).join("");
-    $("fixedRows").innerHTML = (state.settings.fixed || []).map((c, i) => `<div class="brow">
+    const catOpts = (cur) => [...new Set([...state.settings.expense.map((c) => c.name), cur])].map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("");
+    $("fixedRows").innerHTML = (state.settings.fixed || []).map((c, i) => `<div class="brow fx">
       <input value="${esc(c.name)}" data-kind="fixed" data-i="${i}" data-f="name" aria-label="固定費の項目名">
       <input class="b num" inputmode="numeric" value="${c.amount ? c.amount : ""}" placeholder="金額" data-kind="fixed" data-i="${i}" data-f="amount" aria-label="${esc(c.name)}の金額">
-      <button type="button" data-rm="fixed" data-i="${i}" aria-label="${esc(c.name)}を削除">×</button></div>`).join("") || `<p class="hint">固定費はまだありません。</p>`;
+      <button type="button" data-rm="fixed" data-i="${i}" aria-label="${esc(c.name)}を削除">×</button>
+      <select data-kind="fixed" data-i="${i}" data-f="category" aria-label="${esc(c.name)}のカテゴリ">${catOpts(c.category || FIXED_CAT)}</select></div>`).join("") || `<p class="hint">固定費はまだありません。</p>`;
     $("incomeRows").innerHTML = state.settings.income.map((c, i) => `<div class="brow">
       <input value="${esc(c.name)}" data-kind="income" data-i="${i}" data-f="name" aria-label="収入カテゴリ名" style="grid-column:1/3">
       <button type="button" data-rm="income" data-i="${i}" aria-label="${esc(c.name)}を削除">×</button></div>`).join("");
   }
   function readSettingsForm() {
     const s = structuredClone(state.settings);
-    document.querySelectorAll("#settings input[data-kind]").forEach((inp) => {
+    document.querySelectorAll("#settings [data-kind]").forEach((inp) => {
       const row = s[inp.dataset.kind][Number(inp.dataset.i)]; if (!row) return;
       if (inp.dataset.f === "name") row.name = inp.value.trim();
+      else if (inp.dataset.f === "category") row.category = inp.value;
       else row[inp.dataset.f] = Math.max(0, parseInt(inp.value.replace(/[^\d]/g, ""), 10) || 0);
     });
     s.expense = s.expense.filter((c) => c.name); s.income = s.income.filter((c) => c.name);
@@ -644,7 +656,7 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     if (rm) { const s = readSettingsForm(); state.settings = s; s[rm.dataset.rm].splice(Number(rm.dataset.i), 1); renderSettings(); return; }
     if (ev.target.id === "addExpense") { state.settings = readSettingsForm(); state.settings.expense.push({ name: "新しいカテゴリ", budget: 0 }); renderSettings(); }
     if (ev.target.id === "addIncome") { state.settings = readSettingsForm(); state.settings.income.push({ name: "新しいカテゴリ" }); renderSettings(); }
-    if (ev.target.id === "addFixed") { state.settings = readSettingsForm(); state.settings.fixed.push({ name: "新しい固定費", amount: 0 }); renderSettings(); }
+    if (ev.target.id === "addFixed") { state.settings = readSettingsForm(); state.settings.fixed.push({ name: "新しい固定費", amount: 0, category: FIXED_CAT }); renderSettings(); }
   });
   $("saveSettings").addEventListener("click", async () => {
     state.settings = readSettingsForm();
@@ -690,7 +702,7 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
       state.settings = {
         expense: d.settings.expense.map((x) => ({ name: String(x.name), budget: Number(x.budget) || 0 })),
         income: d.settings.income.map((x) => ({ name: String(x.name) })),
-        fixed: Array.isArray(d.settings.fixed) ? d.settings.fixed.map((x) => ({ name: String(x.name), amount: Number(x.amount) || 0 })) : [],
+        fixed: Array.isArray(d.settings.fixed) ? d.settings.fixed.map((x) => ({ name: String(x.name), amount: Number(x.amount) || 0, category: String(x.category || FIXED_CAT) })) : [],
         fixedDone: Array.isArray(d.settings.fixedDone) ? d.settings.fixedDone.map(String) : [],
         migrated: Number(d.settings.migrated) || 0
       };
@@ -753,15 +765,22 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
   function migrate() {
     const s = state.settings;
     s.fixed = s.fixed || []; s.fixedDone = s.fixedDone || [];
-    if ((s.migrated || 0) >= MIGRATION) return;
+    const v = s.migrated || 0;
+    if (v >= MIGRATION) return;
     const add = (name, budget) => {
       if (s.expense.some((c) => c.name === name)) return;
       const i = s.expense.findIndex((c) => c.name === "その他");
       s.expense.splice(i < 0 ? s.expense.length : i, 0, { name, budget });
     };
-    add("仕事", 0);
-    add(FIXED_CAT, FIXED_V2.reduce((a, f) => a + f.amount, 0));
-    FIXED_V2.forEach((f) => { if (!s.fixed.some((x) => x.name === f.name)) s.fixed.push({ ...f }); });
+    if (v < 2) {
+      add("仕事", 0);
+      add(FIXED_CAT, FIXED_V2.reduce((a, f) => a + f.amount, 0));
+      FIXED_V2.forEach((f) => { if (!s.fixed.some((x) => x.name === f.name)) s.fixed.push({ ...f, category: FIXED_CAT }); });
+    }
+    if (v < 3) {
+      add("仕事", 0); add("趣味", 0);
+      FIXED_V3.forEach((f) => { if (!s.fixed.some((x) => x.name.toLowerCase() === f.name.toLowerCase())) s.fixed.push({ ...f }); });
+    }
     s.migrated = MIGRATION;
     persist();
   }
@@ -772,7 +791,7 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     if (!todo.length) return;
     const list = state.localStore[ym] || [];
     todo.forEach((f) => {
-      list.push({ id: uid(), createdAt: new Date().toISOString(), type: "expense", amount: f.amount, category: FIXED_CAT, date: `${ym}-01`, memo: f.name, method: "口座振替", fixed: true });
+      list.push({ id: uid(), createdAt: new Date().toISOString(), type: "expense", amount: f.amount, category: f.category || FIXED_CAT, date: `${ym}-01`, memo: f.name, method: "口座振替", fixed: true });
       s.fixedDone.push(`${ym}|${f.name}`);
     });
     s.fixedDone = s.fixedDone.filter((k) => k.slice(0, 7) >= shiftYm(ym, -24)); // 古い記録は整理
