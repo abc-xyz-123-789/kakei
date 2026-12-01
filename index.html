@@ -324,7 +324,7 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     migrated: 0
   };
   const FIXED_CAT = "固定費";
-  const MIGRATION = 3; // v2：「仕事」「固定費」カテゴリと固定費5件／v3：仕事・趣味のサブスクを固定費に追加
+  const MIGRATION = 4; // v2：「仕事」「固定費」カテゴリと固定費5件／v3：仕事・趣味のサブスクを固定費に追加／v4：ジム
   const FIXED_V2 = [
     { name: "携帯電話", amount: 20000 }, { name: "生命保険", amount: 14135 }, { name: "駐車場", amount: 28765 },
     { name: "車保険", amount: 12290 }, { name: "母家賃", amount: 21885 }
@@ -336,6 +336,7 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     { name: "Splice", amount: 3624, category: "趣味" }, { name: "seat earo", amount: 2158, category: "趣味" },
     { name: "Netflix", amount: 1580, category: "趣味" }
   ];
+  const FIXED_V4 = [{ name: "ジム", amount: 14850, category: "趣味" }];
 
   const $ = (id) => document.getElementById(id);
   const yen = (n) => (n < 0 ? "−¥" : "¥") + Math.abs(Math.round(n)).toLocaleString("ja-JP");
@@ -780,6 +781,10 @@ label.f input,label.f select,.brow input,.listtools select{font-size:16px}
     if (v < 3) {
       add("仕事", 0); add("趣味", 0);
       FIXED_V3.forEach((f) => { if (!s.fixed.some((x) => x.name.toLowerCase() === f.name.toLowerCase())) s.fixed.push({ ...f }); });
+    }
+    if (v < 4) {
+      add("趣味", 0);
+      FIXED_V4.forEach((f) => { if (!s.fixed.some((x) => x.name === f.name)) s.fixed.push({ ...f }); });
     }
     s.migrated = MIGRATION;
     persist();
